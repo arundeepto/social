@@ -285,9 +285,36 @@ button{font-family:inherit;cursor:pointer;}
 .card.confession{border:1.5px dashed var(--veil);}
 .badge-mask{font-size:10.5px;background:var(--dawn-2);color:#8A6A00;padding:2px 8px;border-radius:999px;font-weight:700;margin-left:4px;}
 .card-body{font-size:15px;line-height:1.55;margin-bottom:12px;white-space:pre-wrap;}
-.card-actions{display:flex;gap:16px;padding-top:10px;border-top:1px solid var(--line);}
-.card-actions button{background:none;border:none;font-size:13px;font-weight:600;color:var(--veil);display:flex;align-items:center;gap:6px;}
+.card-actions{display:flex;gap:16px;padding-top:10px;border-top:1px solid var(--line);position:relative;}
+.card-actions button{background:none;border:none;font-size:13px;font-weight:600;color:var(--veil);display:flex;align-items:center;gap:6px;padding:4px 2px;}
 .card-actions button.liked{color:var(--coral);}
+.card-tally{display:flex;align-items:center;justify-content:space-between;font-size:12px;color:var(--veil);padding:2px 2px 6px;}
+.card-tally .tally-reactions{display:flex;align-items:center;gap:2px;}
+.card-tally .tally-comments{cursor:pointer;}
+.card-tally .tally-comments:hover{color:var(--coral);}
+.react-wrap{position:relative;}
+.react-popover{
+  position:absolute;bottom:calc(100% + 8px);left:0;
+  background:#fff;border:1px solid var(--line);box-shadow:var(--shadow);
+  border-radius:999px;padding:6px 8px;display:none;gap:4px;z-index:20;
+  white-space:nowrap;
+}
+.react-popover.open{display:flex;}
+.react-opt{font-size:20px;background:none;border:none;padding:3px 5px;border-radius:50%;transition:.12s;line-height:1;}
+.react-opt:hover{transform:scale(1.25);background:var(--dawn-1);}
+.react-opt.active{background:var(--dawn-2);}
+.comment-section{display:none;margin-top:10px;padding-top:10px;border-top:1px solid var(--line);}
+.comment-section.open{display:block;}
+.comment-list{display:flex;flex-direction:column;gap:8px;margin-bottom:10px;max-height:260px;overflow-y:auto;}
+.comment-item{display:flex;gap:8px;align-items:flex-start;}
+.comment-item .c-avatar{width:28px;height:28px;border-radius:50%;background:linear-gradient(135deg,var(--coral),var(--gold));color:#fff;font-weight:700;font-size:11.5px;display:flex;align-items:center;justify-content:center;flex-shrink:0;}
+.comment-item .c-bubble{background:var(--dawn-1);border-radius:12px 12px 12px 3px;padding:7px 11px;font-size:13px;line-height:1.4;word-break:break-word;}
+.comment-item .c-bubble b{display:block;font-size:12px;font-weight:700;margin-bottom:1px;}
+.comment-empty{font-size:12.5px;color:var(--veil);padding:4px 2px 8px;}
+.comment-compose{display:flex;gap:8px;}
+.comment-compose input{flex:1;border:1.5px solid var(--line);border-radius:999px;padding:8px 13px;font-family:inherit;font-size:13px;background:var(--dawn-1);outline:none;}
+.comment-compose input:focus{border-color:var(--coral);}
+.comment-compose button{background:var(--coral);border:none;color:#fff;border-radius:999px;padding:0 15px;font-weight:700;font-size:12.5px;}
 .empty{text-align:center;padding:50px 20px;color:var(--veil);}
 .empty .ic{font-size:34px;display:block;margin-bottom:10px;}
 
@@ -609,6 +636,14 @@ let activeChatSentUnsub = null;
 let activeChatRecvUnsub = null;
 let dmSentDocs = [];
 let dmRecvDocs = [];
+// Full uid -> {username, nickname} map built from an UNCAPPED users listener.
+// The sidebar contacts list is intentionally capped (limit 50, newest first)
+// for performance, but that cap must never decide who you can message or see
+// in your thread list — otherwise anyone outside the newest-50 window quietly
+// disappears from private messaging even if you already have a conversation
+// with them. This map is the single source of truth for resolving a uid to a
+// display name anywhere in the messaging UI.
+let allUsersMap = {};
 
 /* ============ SIGNUP USERNAME PREVIEW ============ */
 function refreshUsernamePreview(){
@@ -668,6 +703,7 @@ function doLogout(){
   if(activeChatRecvUnsub){ activeChatRecvUnsub(); activeChatRecvUnsub=null; }
   activeChatOtherUid=null;
   dmSentDocs=[]; dmRecvDocs=[];
+  allUsersMap={};
   birthdayWishUnsubs.forEach(u=>u());
   birthdayWishUnsubs=[];
   currentBirthdayUids=[];
@@ -682,6 +718,10 @@ document.addEventListener('click', e=>{
   if(menu && menu.classList.contains('open') && !e.target.closest('.tb-right')) menu.classList.remove('open');
   const notif=document.getElementById('notifPanel');
   if(notif && notif.classList.contains('open') && !e.target.closest('.tb-right')) notif.classList.remove('open');
+  if(openReactionPicker && !e.target.closest('.react-wrap')){
+    openReactionPicker = null;
+    renderFeed(lastFeedDocs);
+  }
 });
 
 /* ============ AUTH STATE ============ */
@@ -1016,33 +1056,114 @@ function createPost(){
   });
   document.getElementById('postText').value='';
 }
-function toggleLike(id, likes, ownerUid){
-  const ref=db.collection('posts').doc(id);
-  if(likes.includes(currentUser.uid)){
-    ref.update({likes:firebase.firestore.FieldValue.arrayRemove(currentUser.uid)});
-  } else {
-    ref.update({likes:firebase.firestore.FieldValue.arrayUnion(currentUser.uid)});
-    sendNotification(ownerUid, 'like', id);
-  }
-}
 let lastFeedDocs=[];
 function renderFeed(docs){
   lastFeedDocs=docs;
   const el=document.getElementById('feedList');
   if(docs.length===0){ el.innerHTML='<div class="empty"><span class="ic">📭</span>এখনো কোনো পোস্ট নেই — প্রথম পোস্টটা তুমিই করো!</div>'; return; }
   el.innerHTML = docs.map(d=>{
-    const p=d.data(); const liked=(p.likes||[]).includes(currentUser.uid);
+    const p=d.data();
+    const reactions = reactionsFor(p);
+    const mine = reactions[currentUser.uid];
+    const counts = {};
+    Object.values(reactions).forEach(e=>{ counts[e]=(counts[e]||0)+1; });
+    const total = Object.values(counts).reduce((a,b)=>a+b,0);
+    const summaryHtml = Object.entries(counts).map(([e,c])=>`${e}${c>1?' '+c:''}`).join(' ');
+    const pickerOpen = openReactionPicker===d.id;
+    const comments = commentsByPost[d.id]||[];
+    const commentsOpen = expandedComments.has(d.id);
+    const mineLabel = mine ? ((REACTIONS.find(r=>r.emoji===mine)||{}).label||'রিয়েক্ট') : 'রিয়েক্ট';
+
     return `<div class="card" data-text="${escapeHtml(p.text).toLowerCase()}">
       <div class="card-head">
         <div class="avatar">${escapeHtml((p.username||'?').charAt(0).toUpperCase())}</div>
         <div><div class="name">${escapeHtml(p.username||'অজানা')}</div><div class="time">${timeAgo(p.createdAt)}</div></div>
       </div>
       <div class="card-body">${escapeHtml(p.text)}</div>
+      ${(total>0 || comments.length>0) ? `<div class="card-tally">
+        <span class="tally-reactions">${total>0?summaryHtml+' '+total:''}</span>
+        ${comments.length>0?`<span class="tally-comments" onclick="toggleComments('${d.id}')">${comments.length}টা মন্তব্য</span>`:'<span></span>'}
+      </div>` : ''}
       <div class="card-actions">
-        <button class="${liked?'liked':''}" onclick='toggleLike("${d.id}", ${JSON.stringify(p.likes||[])}, "${p.uid}")'>👍 ${(p.likes||[]).length} লাইক</button>
+        <div class="react-wrap">
+          <button class="react-btn ${mine?'liked':''}" onclick="toggleReactionPicker('${d.id}')">${mine||'👍'} ${mineLabel}</button>
+          <div class="react-popover ${pickerOpen?'open':''}">
+            ${REACTIONS.map(r=>`<button class="react-opt ${mine===r.emoji?'active':''}" onclick='setReaction("${d.id}","${r.emoji}","${p.uid}")' title="${r.label}">${r.emoji}</button>`).join('')}
+          </div>
+        </div>
+        <button class="comment-btn" onclick="toggleComments('${d.id}')">💬 মন্তব্য</button>
+      </div>
+      <div class="comment-section ${commentsOpen?'open':''}">
+        <div class="comment-list">
+          ${comments.length ? comments.map(c=>`<div class="comment-item">
+            <div class="c-avatar">${escapeHtml((c.username||'?').charAt(0).toUpperCase())}</div>
+            <div class="c-bubble"><b>${escapeHtml(c.username||'কেউ একজন')}</b><div>${escapeHtml(c.text)}</div></div>
+          </div>`).join('') : '<div class="comment-empty">প্রথম মন্তব্যটা তুমিই করো</div>'}
+        </div>
+        <div class="comment-compose">
+          <input id="commentInput_${d.id}" placeholder="মন্তব্য লেখো..." onkeydown="if(event.key==='Enter'){addComment('${d.id}','${p.uid}')}">
+          <button onclick="addComment('${d.id}','${p.uid}')">পাঠাও</button>
+        </div>
       </div>
     </div>`;
   }).join('');
+}
+// ---- Reactions ----
+const REACTIONS = [
+  {emoji:'👍', label:'লাইক'},
+  {emoji:'❤️', label:'ভালোবাসা'},
+  {emoji:'😂', label:'হাহা'},
+  {emoji:'😮', label:'বাহ'},
+  {emoji:'😢', label:'মন খারাপ'}
+];
+let openReactionPicker = null; // postId whose emoji popover is showing, or null
+function reactionsFor(p){
+  if(p.reactions) return p.reactions;
+  // Legacy posts only have a `likes` array of uids (no reactions map yet).
+  // Treat every existing like as a 👍 reaction so old posts keep their counts.
+  const r={};
+  (p.likes||[]).forEach(uid=>{ r[uid]='👍'; });
+  return r;
+}
+function toggleReactionPicker(postId){
+  openReactionPicker = (openReactionPicker===postId) ? null : postId;
+  renderFeed(lastFeedDocs);
+}
+function setReaction(postId, emoji, ownerUid){
+  const doc = lastFeedDocs.find(d=>d.id===postId);
+  const reactions = doc ? reactionsFor(doc.data()) : {};
+  const mine = reactions[currentUser.uid];
+  const field = `reactions.${currentUser.uid}`;
+  const ref = db.collection('posts').doc(postId);
+  if(mine === emoji){
+    ref.update({[field]: firebase.firestore.FieldValue.delete()});
+  } else {
+    ref.update({[field]: emoji});
+    if(!mine) sendNotification(ownerUid, 'like', postId);
+  }
+  openReactionPicker = null;
+  renderFeed(lastFeedDocs);
+}
+// ---- Comments ----
+// postComments/{id}: { postId, uid, username, text, createdAt }
+let commentsByPost = {};
+let expandedComments = new Set();
+function toggleComments(postId){
+  if(expandedComments.has(postId)) expandedComments.delete(postId);
+  else expandedComments.add(postId);
+  renderFeed(lastFeedDocs);
+}
+function addComment(postId, ownerUid){
+  const input = document.getElementById('commentInput_'+postId);
+  if(!input) return;
+  const text = input.value.trim();
+  if(!text) return;
+  db.collection('postComments').add({
+    postId, uid: currentUser.uid, username: currentProfile.username, text,
+    createdAt: firebase.firestore.FieldValue.serverTimestamp()
+  });
+  sendNotification(ownerUid, 'comment', postId);
+  input.value='';
 }
 function filterFeed(){
   const q=document.getElementById('searchBox').value.trim().toLowerCase();
@@ -1325,7 +1446,8 @@ function renderContacts(docs){
   else {
     el.innerHTML = others.map(d=>{
       const u=d.data();
-      return `<div class="contact" onclick='openChat("${d.id}", ${JSON.stringify(u.username||'')})'><div class="dot">${escapeHtml((u.username||'?').charAt(0).toUpperCase())}</div>${escapeHtml(u.username||'')}</div>`;
+      const uname = u.username || u.nickname || 'ব্যাচমেট';
+      return `<div class="contact" onclick='openChat("${d.id}", ${JSON.stringify(uname)})'><div class="dot">${escapeHtml((uname).charAt(0).toUpperCase())}</div>${escapeHtml(uname)}</div>`;
     }).join('');
   }
   renderMessagesPanel();
@@ -1362,21 +1484,38 @@ function buildDmSummaries(){
   dmRecvDocs.forEach(d=>consider(d, m=>m.senderUid));
   return map;
 }
+function nameForUid(uid, fallbackUsername){
+  const u = allUsersMap[uid];
+  if(u) return u.username || u.nickname || fallbackUsername || 'ব্যাচমেট';
+  return fallbackUsername || 'ব্যাচমেট';
+}
 function renderMessagesPanel(){
   const el = document.getElementById('msgThreads');
   if(!el) return;
-  const others = (lastContactDocs||[]).filter(d=>d.id!==currentUser.uid);
-  if(others.length===0){
+  const summaries = buildDmSummaries();
+  // Union of: everyone in the (perf-capped) contacts sidebar, PLUS every uid
+  // that actually has message history with us. The second part is what makes
+  // sure a batchmate never vanishes from your thread list just because they
+  // fell outside the newest-50 contacts window — their name is resolved from
+  // the uncapped allUsersMap instead.
+  const uidSet = new Set();
+  (lastContactDocs||[]).forEach(d=>{ if(d.id!==currentUser.uid) uidSet.add(d.id); });
+  Object.keys(summaries).forEach(uid=>{ if(uid!==currentUser.uid) uidSet.add(uid); });
+
+  if(uidSet.size===0){
     el.innerHTML = '<div class="empty" style="padding:30px 10px;">এখনো কোনো ব্যাচমেট যোগ দেয়নি</div>';
     updateMsgBadge(0);
     return;
   }
-  const summaries = buildDmSummaries();
-  const rows = others.map(d=>{
-    const u = d.data();
-    const s = summaries[d.id];
-    const unread = !!(s && s.lastSenderUid!==currentUser.uid && s.time > getDmLastRead(d.id));
-    return { id:d.id, username:u.username||'ব্যাচমেট', summary:s, unread };
+  const contactMap = {};
+  (lastContactDocs||[]).forEach(d=>{ contactMap[d.id]=d.data(); });
+
+  const rows = Array.from(uidSet).map(uid=>{
+    const contactUsername = contactMap[uid] ? contactMap[uid].username : null;
+    const username = nameForUid(uid, contactUsername);
+    const s = summaries[uid];
+    const unread = !!(s && s.lastSenderUid!==currentUser.uid && s.time > getDmLastRead(uid));
+    return { id:uid, username, summary:s, unread };
   });
   rows.sort((a,b)=>{
     const at = a.summary ? a.summary.time : -1, bt = b.summary ? b.summary.time : -1;
@@ -1400,6 +1539,7 @@ function updateMsgBadge(count){
 }
 async function openChat(otherUid, otherUsername){
   if(!otherUid || otherUid===currentUser.uid) return;
+  otherUsername = nameForUid(otherUid, otherUsername);
   openMessagesView();
   activeChatOtherUid = otherUid;
 
@@ -1512,6 +1652,17 @@ function markAllNotificationsRead(){
 function startListeners(){
   unsubs.push(db.collection('posts').orderBy('createdAt','desc').limit(50)
     .onSnapshot(s=>renderFeed(s.docs)));
+  unsubs.push(db.collection('postComments').orderBy('createdAt','asc').limit(1000)
+    .onSnapshot(s=>{
+      const map={};
+      s.docs.forEach(d=>{
+        const c=d.data();
+        if(!map[c.postId]) map[c.postId]=[];
+        map[c.postId].push({id:d.id, ...c});
+      });
+      commentsByPost=map;
+      renderFeed(lastFeedDocs);
+    }));
   unsubs.push(db.collection('notes').orderBy('createdAt','desc').limit(30)
     .onSnapshot(s=>renderNotes(s.docs)));
   unsubs.push(db.collection('confessions').orderBy('createdAt','desc').limit(50)
@@ -1520,10 +1671,17 @@ function startListeners(){
     .onSnapshot(s=>renderSecret(s.docs.slice().reverse())));
   unsubs.push(db.collection('users').orderBy('createdAt','desc').limit(50)
     .onSnapshot(s=>renderContacts(s.docs)));
-  // Separate, uncapped listener so birthday detection covers every user even if
-  // the batch grows past the 50-most-recent window used for the contacts list.
+  // Separate, uncapped listener so birthday detection AND private messaging
+  // cover every user even if the batch grows past the 50-most-recent window
+  // used for the (perf-capped) contacts sidebar list.
   unsubs.push(db.collection('users')
-    .onSnapshot(s=>checkBirthdays(s.docs)));
+    .onSnapshot(s=>{
+      checkBirthdays(s.docs);
+      const map={};
+      s.docs.forEach(d=>{ map[d.id]=d.data(); });
+      allUsersMap=map;
+      renderMessagesPanel();
+    }));
   unsubs.push(db.collection('notifications').where('recipientUid','==',currentUser.uid)
     .orderBy('createdAt','desc').limit(30)
     .onSnapshot(s=>renderNotifications(s.docs)));
