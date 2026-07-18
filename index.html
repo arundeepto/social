@@ -213,6 +213,8 @@ button{font-family:inherit;cursor:pointer;}
 .field.two{display:grid;grid-template-columns:1fr 1fr;gap:10px;}
 .field label{display:block;font-size:12.5px;font-weight:600;margin-bottom:5px;color:var(--ink);}
 .field input{width:100%;padding:11px 13px;border-radius:12px;border:1.5px solid var(--line);font-family:inherit;font-size:14.5px;background:var(--dawn-1);}
+.field select{width:100%;padding:11px 13px;border-radius:12px;border:1.5px solid var(--line);font-family:inherit;font-size:14.5px;background:var(--dawn-1);color:var(--ink);}
+.field select:focus{outline:none;border-color:var(--coral);}
 .field input:focus{outline:none;border-color:var(--coral);}
 .field .hint{font-size:11px;color:var(--veil);margin-top:4px;}
 .btn{width:100%;padding:12px;border-radius:12px;border:none;background:var(--coral);color:#fff;font-weight:700;font-size:15px;margin-top:6px;transition:.15s;}
@@ -336,6 +338,19 @@ button{font-family:inherit;cursor:pointer;}
 .event-going-count{font-size:12px;color:var(--veil);font-weight:600;}
 .event-del-btn{margin-left:auto;background:none;border:none;color:var(--veil);font-size:12px;font-weight:700;}
 .event-del-btn:hover{color:var(--coral);}
+
+/* ============ না বলা কথা / UNSPOKEN LETTERS ============ */
+.letter-card{background:#fff;border-radius:var(--radius);box-shadow:var(--shadow);padding:16px 18px;margin-bottom:14px;}
+.letter-sealed{display:flex;align-items:center;gap:14px;}
+.letter-sealed .env{font-size:26px;flex-shrink:0;}
+.letter-sealed .meta{flex:1;min-width:0;}
+.letter-sealed .meta .t1{font-weight:700;font-size:14.5px;margin-bottom:2px;}
+.letter-sealed .meta .t2{font-size:12px;color:var(--veil);}
+.letter-open-btn{background:var(--night-1);color:#fff;border:none;border-radius:999px;padding:8px 16px;font-size:12.5px;font-weight:700;flex-shrink:0;}
+.letter-revealed .letter-text{font-size:15px;line-height:1.6;white-space:pre-wrap;background:var(--dawn-1);border-radius:12px;padding:14px 16px;margin:6px 0 12px;}
+.letter-revealed .letter-note{font-size:11.5px;color:var(--veil);margin-bottom:10px;}
+.letter-close-btn{background:var(--coral);color:#fff;border:none;border-radius:999px;padding:8px 18px;font-size:12.5px;font-weight:700;}
+.tb-bell.letter-bell{font-size:17px;}
 .empty{text-align:center;padding:50px 20px;color:var(--veil);}
 .empty .ic{font-size:34px;display:block;margin-bottom:10px;}
 
@@ -450,6 +465,7 @@ button{font-family:inherit;cursor:pointer;}
   <div class="tb-search">🔍<input type="text" id="searchBox" placeholder="ফিডে খুঁজো..." oninput="filterFeed()"></div>
   <div class="tb-right">
     <button class="tb-bell" id="tbMsgBtn" onclick="openMessagesView()">💬<span class="tb-badge" id="msgBadge">0</span></button>
+    <button class="tb-bell letter-bell" id="tbLetterBtn" onclick="switchView('unspoken')">💌<span class="tb-badge" id="letterBadge">0</span></button>
     <button class="tb-bell" id="tbBell" onclick="toggleNotifPanel()">🔔<span class="tb-badge" id="notifBadge">0</span></button>
     <div class="notif-panel" id="notifPanel">
       <div class="notif-head">
@@ -475,6 +491,7 @@ button{font-family:inherit;cursor:pointer;}
       <button class="navlink active" data-view="feed" onclick="switchView('feed')"><span class="ic">🏠</span> ফিড</button>
       <button class="navlink" data-view="notes" onclick="switchView('notes')"><span class="ic">✏️</span> নোটস</button>
       <button class="navlink" data-view="events" onclick="switchView('events')"><span class="ic">📅</span> ক্যালেন্ডার</button>
+      <button class="navlink" data-view="unspoken" onclick="switchView('unspoken')"><span class="ic">💌</span> না বলা কথা</button>
       <button class="navlink" data-view="messages" onclick="switchView('messages')"><span class="ic">💬</span> বার্তা</button>
       <button class="navlink" data-view="profile" onclick="switchView('profile')"><span class="ic">👤</span> প্রোফাইল</button>
       <button class="navlink" data-view="confess" onclick="switchView('confess')"><span class="ic">🎭</span> কনফেশন</button>
@@ -546,6 +563,27 @@ button{font-family:inherit;cursor:pointer;}
 
         <div id="eventsList"></div>
       </div>
+
+      <!-- UNSPOKEN LETTERS -->
+      <div class="view" id="view-unspoken">
+        <div class="view-head"><h2>না বলা কথা</h2><p>কাউকে অ্যানোনিমাসলি মনের কথা বলো — ও একবারই পড়তে পারবে, তারপর হারিয়ে যাবে</p></div>
+
+        <div class="composer">
+          <div class="field">
+            <label>কাকে পাঠাবে</label>
+            <select id="unspoken-recipient"><option value="">বেছে নাও...</option></select>
+          </div>
+          <textarea id="unspoken-text" rows="4" maxlength="600" placeholder="যা বলতে চাও, নির্দ্বিধায় লেখো... ও জানবে না এটা কে পাঠিয়েছে"></textarea>
+          <div class="composer-foot">
+            <span class="count-hint">💌 সম্পূর্ণ অ্যানোনিমাস, একবারই পড়া যাবে</span>
+            <button class="post-btn" onclick="sendUnspokenLetter()">পাঠাও</button>
+          </div>
+        </div>
+
+        <div class="view-head" style="margin-top:24px;"><h2 style="font-size:17px;">তোমার জন্য অপেক্ষা করছে</h2></div>
+        <div id="unspokenInbox"></div>
+      </div>
+
 
 
       <!-- CONFESSIONS -->
@@ -750,6 +788,8 @@ function doLogout(){
   dmSentDocs=[]; dmRecvDocs=[];
   allUsersMap={};
   lastEventDocs=[];
+  lastUnspokenDocs=[];
+  revealedLetters=new Set();
   birthdayWishUnsubs.forEach(u=>u());
   birthdayWishUnsubs=[];
   currentBirthdayUids=[];
@@ -808,6 +848,7 @@ function switchView(v){
   if(v==='profile') populateProfileForm();
   if(v==='messages') renderMessagesPanel();
   if(v==='events') renderEvents();
+  if(v==='unspoken'){ populateUnspokenRecipients(); renderUnspokenInbox(); }
 }
 
 /* ============ HELPERS ============ */
@@ -1369,6 +1410,88 @@ function renderEvents(){
   }).join('');
 }
 
+/* ============ না বলা কথা / UNSPOKEN LETTERS ============ */
+// unspokenLetters/{id}: { recipientUid, senderUid, text, createdAt }
+// The sender identity is stored ONLY for abuse moderation — it is never shown
+// in the UI, never queryable by the recipient (rules block it), and the
+// document is permanently deleted the moment the recipient dismisses it after
+// reading, so a letter can truly only ever be opened once.
+let lastUnspokenDocs = [];
+let revealedLetters = new Set(); // ids currently expanded/shown to the recipient (not yet dismissed)
+
+function populateUnspokenRecipients(){
+  const sel = document.getElementById('unspoken-recipient');
+  if(!sel) return;
+  const current = sel.value;
+  const people = Object.keys(allUsersMap)
+    .filter(uid=>uid!==currentUser.uid)
+    .map(uid=>({ uid, name: allUsersMap[uid].username || allUsersMap[uid].nickname || 'ব্যাচমেট' }))
+    .sort((a,b)=>a.name.localeCompare(b.name));
+  sel.innerHTML = '<option value="">বেছে নাও...</option>' +
+    people.map(p=>`<option value="${p.uid}">${escapeHtml(p.name)}</option>`).join('');
+  if(current && people.some(p=>p.uid===current)) sel.value = current;
+}
+function sendUnspokenLetter(){
+  const sel = document.getElementById('unspoken-recipient');
+  const textEl = document.getElementById('unspoken-text');
+  const recipientUid = sel.value;
+  const text = textEl.value.trim();
+  if(!recipientUid){ alert('কাকে পাঠাবে সেটা বেছে নাও'); return; }
+  if(!text){ alert('কিছু একটা লেখো'); return; }
+  if(recipientUid === currentUser.uid){ alert('নিজেকে চিঠি পাঠানো যায় না 🙂'); return; }
+  db.collection('unspokenLetters').add({
+    recipientUid, senderUid: currentUser.uid, text,
+    createdAt: firebase.firestore.FieldValue.serverTimestamp()
+  });
+  textEl.value='';
+  sel.value='';
+  alert('চিঠিটা পাঠানো হয়েছে — সম্পূর্ণ অ্যানোনিমাসভাবে।');
+}
+function revealLetter(id){
+  revealedLetters.add(id);
+  renderUnspokenInbox();
+}
+function closeLetter(id){
+  revealedLetters.delete(id);
+  db.collection('unspokenLetters').doc(id).delete();
+}
+function updateLetterBadge(count){
+  const badge = document.getElementById('letterBadge');
+  if(!badge) return;
+  if(count>0){ badge.textContent = count>99?'99+':count; badge.classList.add('show'); }
+  else badge.classList.remove('show');
+}
+function renderUnspokenInbox(){
+  const el = document.getElementById('unspokenInbox');
+  if(!el) return;
+  const unopenedCount = lastUnspokenDocs.filter(d=>!revealedLetters.has(d.id)).length;
+  updateLetterBadge(unopenedCount);
+  if(lastUnspokenDocs.length===0){
+    el.innerHTML = '<div class="empty"><span class="ic">💌</span>এখনো কোনো চিঠি আসেনি</div>';
+    return;
+  }
+  el.innerHTML = lastUnspokenDocs.map(d=>{
+    const l = d.data();
+    if(revealedLetters.has(d.id)){
+      return `<div class="letter-card letter-revealed">
+        <div class="letter-note">💌 অ্যানোনিমাস চিঠি</div>
+        <div class="letter-text">${escapeHtml(l.text)}</div>
+        <button class="letter-close-btn" onclick="closeLetter('${d.id}')">পড়া শেষ — চিঠিটা এখন হারিয়ে যাক</button>
+      </div>`;
+    }
+    return `<div class="letter-card">
+      <div class="letter-sealed">
+        <span class="env">✉️</span>
+        <div class="meta">
+          <div class="t1">একটা অজানা চিঠি এসেছে</div>
+          <div class="t2">${timeAgo(l.createdAt)} · একবারই খোলা যাবে</div>
+        </div>
+        <button class="letter-open-btn" onclick="revealLetter('${d.id}')">খোলো</button>
+      </div>
+    </div>`;
+  }).join('');
+}
+
 /* ============ CONFESSIONS ============ */
 function createConfession(){
   const text=document.getElementById('confText').value.trim();
@@ -1831,6 +1954,9 @@ function startListeners(){
     .onSnapshot(s=>renderNotes(s.docs)));
   unsubs.push(db.collection('events').orderBy('date','asc').limit(200)
     .onSnapshot(s=>{ lastEventDocs=s.docs; renderEvents(); }));
+  unsubs.push(db.collection('unspokenLetters').where('recipientUid','==',currentUser.uid)
+    .orderBy('createdAt','desc').limit(100)
+    .onSnapshot(s=>{ lastUnspokenDocs=s.docs; renderUnspokenInbox(); }));
   unsubs.push(db.collection('confessions').orderBy('createdAt','desc').limit(50)
     .onSnapshot(s=>renderConfessions(s.docs)));
   unsubs.push(db.collection('secretChat').orderBy('createdAt','desc').limit(80)
@@ -1848,6 +1974,7 @@ function startListeners(){
       allUsersMap=map;
       renderMessagesPanel();
       renderEvents();
+      populateUnspokenRecipients();
     }));
   unsubs.push(db.collection('notifications').where('recipientUid','==',currentUser.uid)
     .orderBy('createdAt','desc').limit(30)
