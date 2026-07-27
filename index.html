@@ -317,6 +317,13 @@ button{font-family:inherit;cursor:pointer;}
 .comment-compose input{flex:1;border:1.5px solid var(--line);border-radius:999px;padding:8px 13px;font-family:inherit;font-size:13px;background:var(--dawn-1);outline:none;}
 .comment-compose input:focus{border-color:var(--coral);}
 .comment-compose button{background:var(--coral);border:none;color:#fff;border-radius:999px;padding:0 15px;font-weight:700;font-size:12.5px;}
+.comment-compose-wrap{position:relative;}
+.mention{color:var(--coral);font-weight:700;}
+.mention-dd{position:absolute;left:0;right:0;bottom:calc(100% + 6px);background:#fff;border:1px solid var(--line);box-shadow:var(--shadow);border-radius:12px;padding:5px;max-height:170px;overflow-y:auto;display:none;z-index:30;}
+.mention-dd.open{display:block;}
+.mention-dd .mention-opt{display:flex;align-items:center;gap:8px;padding:7px 9px;border-radius:8px;font-size:13px;cursor:pointer;}
+.mention-dd .mention-opt:hover,.mention-dd .mention-opt.hi{background:var(--dawn-1);}
+.mention-dd .mention-opt .m-avatar{width:22px;height:22px;border-radius:50%;background:linear-gradient(135deg,var(--coral),var(--gold));color:#fff;font-weight:700;font-size:10.5px;display:flex;align-items:center;justify-content:center;flex-shrink:0;}
 
 /* ============ EVENTS / CALENDAR ============ */
 .event-form-row{display:flex;gap:12px;}
@@ -350,6 +357,8 @@ button{font-family:inherit;cursor:pointer;}
 .letter-revealed .letter-text{font-size:15px;line-height:1.6;white-space:pre-wrap;background:var(--dawn-1);border-radius:12px;padding:14px 16px;margin:6px 0 12px;}
 .letter-revealed .letter-note{font-size:11.5px;color:var(--veil);margin-bottom:10px;}
 .letter-close-btn{background:var(--coral);color:#fff;border:none;border-radius:999px;padding:8px 18px;font-size:12.5px;font-weight:700;}
+.letter-report-btn{background:none;border:1.5px solid var(--line);color:var(--veil);border-radius:999px;padding:7px 14px;font-size:12px;font-weight:700;}
+.letter-report-btn:hover{border-color:var(--coral);color:var(--coral);}
 .tb-bell.letter-bell{font-size:17px;}
 .empty{text-align:center;padding:50px 20px;color:var(--veil);}
 .empty .ic{font-size:34px;display:block;margin-bottom:10px;}
@@ -661,6 +670,7 @@ button{font-family:inherit;cursor:pointer;}
         <div class="admin-tabs">
           <button class="active" data-atab="secret" onclick="adminTab('secret')">সিক্রেট চ্যাট</button>
           <button data-atab="confess" onclick="adminTab('confess')">কনফেশন</button>
+          <button data-atab="letters" onclick="adminTab('letters')">চিঠি রিপোর্ট</button>
         </div>
         <div id="adminList"></div>
       </div>
@@ -855,6 +865,100 @@ function switchView(v){
 function escapeHtml(s){
   return (s||'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 }
+/* ============ @MENTIONS (used by both post comments and confession replies) ============ */
+// Mentions are matched against `username` (nick_roll — always one token, no spaces),
+// so plain "@username" text works as both the stored format and the display format.
+let mentionState = { inputId:null, start:-1 };
+let inputMentions = {}; // inputId -> { usernameLower: uid } — populated when picked from the dropdown
+
+function onMentionInput(inputId){
+  const input = document.getElementById(inputId);
+  if(!input) return;
+  const val = input.value;
+  const pos = input.selectionStart;
+  let at = -1;
+  for(let i=pos-1;i>=0;i--){
+    const ch = val[i];
+    if(ch==='@'){ at=i; break; }
+    if(/\s/.test(ch)) break;
+  }
+  if(at===-1){ closeMentionDropdown(); return; }
+  const query = val.slice(at+1,pos).toLowerCase();
+  const people = Object.keys(allUsersMap)
+    .filter(uid=>uid!==currentUser.uid)
+    .map(uid=>({ uid, username: allUsersMap[uid].username||'', display: allUsersMap[uid].nickname||allUsersMap[uid].username||'ব্যাচমেট' }))
+    .filter(p=>p.username.toLowerCase().includes(query) || p.display.toLowerCase().includes(query))
+    .slice(0,6);
+  if(people.length===0){ closeMentionDropdown(); return; }
+  mentionState = { inputId, start: at };
+  renderMentionDropdown(inputId, people);
+}
+function renderMentionDropdown(inputId, people){
+  const dd = document.getElementById('mentionDD_'+inputId);
+  if(!dd) return;
+  dd.innerHTML = people.map(p=>`<div class="mention-opt" onmousedown="event.preventDefault();pickMention('${inputId}','${p.uid}')">
+    <div class="m-avatar">${escapeHtml(p.display.charAt(0).toUpperCase())}</div>
+    <div>${escapeHtml(p.display)} <span class="mono" style="color:var(--veil);font-size:11px;">@${escapeHtml(p.username)}</span></div>
+  </div>`).join('');
+  dd.classList.add('open');
+}
+function pickMention(inputId, uid){
+  const input = document.getElementById(inputId);
+  if(!input) return;
+  const username = (allUsersMap[uid]||{}).username || '';
+  const { start } = mentionState;
+  const pos = input.selectionStart;
+  const val = input.value;
+  const before = val.slice(0,start);
+  const after = val.slice(pos);
+  input.value = `${before}@${username} ${after}`;
+  if(!inputMentions[inputId]) inputMentions[inputId] = {};
+  inputMentions[inputId][username.toLowerCase()] = uid;
+  closeMentionDropdown();
+  input.focus();
+}
+function closeMentionDropdown(){
+  if(mentionState.inputId){
+    const dd = document.getElementById('mentionDD_'+mentionState.inputId);
+    if(dd) dd.classList.remove('open');
+  }
+  mentionState = { inputId:null, start:-1 };
+}
+function handleCommentKeydown(event, inputId, submitFn){
+  const dd = document.getElementById('mentionDD_'+inputId);
+  const ddOpen = dd && dd.classList.contains('open');
+  if(event.key==='Escape' && ddOpen){ closeMentionDropdown(); return; }
+  if(event.key==='Enter'){
+    if(ddOpen) return; // let the person tap/click a suggestion instead of submitting mid-mention
+    submitFn();
+  }
+}
+// Resolves every @username in a comment's text to uids, preferring the exact
+// picks made via the dropdown (inputMentions) and falling back to a lookup
+// against allUsersMap for anyone who typed the mention out by hand.
+function extractMentionUids(text){
+  const tokens = text.match(/@([^\s@]{2,40})/g) || [];
+  const uids = new Set();
+  const usernameToUid = {};
+  Object.keys(allUsersMap).forEach(uid=>{
+    const uname = (allUsersMap[uid].username||'').toLowerCase();
+    if(uname) usernameToUid[uname]=uid;
+  });
+  tokens.forEach(tok=>{
+    const name = tok.slice(1).toLowerCase();
+    if(usernameToUid[name] && usernameToUid[name]!==currentUser.uid) uids.add(usernameToUid[name]);
+  });
+  return Array.from(uids);
+}
+// Escapes text, then re-wraps any @username token in a highlighted span.
+function formatMentions(text){
+  const escaped = escapeHtml(text);
+  return escaped.replace(/@([^\s@]{2,40})/g, (m, name)=>`<span class="mention">@${name}</span>`);
+}
+document.addEventListener('click', e=>{
+  if(mentionState.inputId && !e.target.closest('.comment-compose-wrap')) closeMentionDropdown();
+});
+
 function timeAgo(ts){
   if(!ts) return 'এখন';
   const d = ts.toDate ? ts.toDate() : new Date(ts);
@@ -1185,12 +1289,17 @@ function renderFeed(docs){
         <div class="comment-list">
           ${comments.length ? comments.map(c=>`<div class="comment-item">
             <div class="c-avatar">${escapeHtml((c.username||'?').charAt(0).toUpperCase())}</div>
-            <div class="c-bubble"><b>${escapeHtml(c.username||'কেউ একজন')}</b><div>${escapeHtml(c.text)}</div></div>
+            <div class="c-bubble"><b>${escapeHtml(c.username||'কেউ একজন')}</b><div>${formatMentions(c.text)}</div></div>
           </div>`).join('') : '<div class="comment-empty">প্রথম মন্তব্যটা তুমিই করো</div>'}
         </div>
-        <div class="comment-compose">
-          <input id="commentInput_${d.id}" placeholder="মন্তব্য লেখো..." onkeydown="if(event.key==='Enter'){addComment('${d.id}','${p.uid}')}">
-          <button onclick="addComment('${d.id}','${p.uid}')">পাঠাও</button>
+        <div class="comment-compose-wrap">
+          <div class="mention-dd" id="mentionDD_commentInput_${d.id}"></div>
+          <div class="comment-compose">
+            <input id="commentInput_${d.id}" placeholder="মন্তব্য লেখো... (@ দিয়ে মেনশন করো)"
+              oninput="onMentionInput('commentInput_${d.id}')"
+              onkeydown="handleCommentKeydown(event,'commentInput_${d.id}',()=>addComment('${d.id}','${p.uid}'))">
+            <button onclick="addComment('${d.id}','${p.uid}')">পাঠাও</button>
+          </div>
         </div>
       </div>
     </div>`;
@@ -1246,11 +1355,16 @@ function addComment(postId, ownerUid){
   if(!input) return;
   const text = input.value.trim();
   if(!text) return;
+  const mentionUids = extractMentionUids(text);
   db.collection('postComments').add({
     postId, uid: currentUser.uid, username: currentProfile.username, text,
+    mentions: mentionUids,
     createdAt: firebase.firestore.FieldValue.serverTimestamp()
   });
   sendNotification(ownerUid, 'comment', postId);
+  mentionUids.forEach(uid=>{ if(uid!==ownerUid) sendNotification(uid, 'mention', postId); });
+  closeMentionDropdown();
+  delete inputMentions['commentInput_'+postId];
   input.value='';
 }
 function filterFeed(){
@@ -1439,13 +1553,29 @@ function sendUnspokenLetter(){
   if(!recipientUid){ alert('কাকে পাঠাবে সেটা বেছে নাও'); return; }
   if(!text){ alert('কিছু একটা লেখো'); return; }
   if(recipientUid === currentUser.uid){ alert('নিজেকে চিঠি পাঠানো যায় না 🙂'); return; }
-  db.collection('unspokenLetters').add({
+  // One letter per recipient per day — the marker doc's deterministic ID
+  // (recipientUid_senderUid_date) makes a second attempt the same day fail
+  // server-side (rules only allow *create*, so a repeat write is rejected),
+  // which stops the same person from being flooded with anonymous letters.
+  const todayStr = todayDateStr();
+  const cooldownRef = db.collection('letterCooldowns').doc(`${recipientUid}_${currentUser.uid}_${todayStr}`);
+  const letterRef = db.collection('unspokenLetters').doc();
+  const batch = db.batch();
+  batch.set(letterRef, {
     recipientUid, senderUid: currentUser.uid, text,
     createdAt: firebase.firestore.FieldValue.serverTimestamp()
   });
-  textEl.value='';
-  sel.value='';
-  alert('চিঠিটা পাঠানো হয়েছে — সম্পূর্ণ অ্যানোনিমাসভাবে।');
+  batch.set(cooldownRef, {
+    recipientUid, senderUid: currentUser.uid, date: todayStr,
+    createdAt: firebase.firestore.FieldValue.serverTimestamp()
+  });
+  batch.commit().then(()=>{
+    textEl.value='';
+    sel.value='';
+    alert('চিঠিটা পাঠানো হয়েছে — সম্পূর্ণ অ্যানোনিমাসভাবে।');
+  }).catch(()=>{
+    alert('আজকে এই ব্যক্তিকে তুমি ইতিমধ্যে একটা চিঠি পাঠিয়েছ — কালকে আবার পাঠাতে পারবে।');
+  });
 }
 function revealLetter(id){
   revealedLetters.add(id);
@@ -1454,6 +1584,20 @@ function revealLetter(id){
 function closeLetter(id){
   revealedLetters.delete(id);
   db.collection('unspokenLetters').doc(id).delete();
+}
+// letterReports/{id}: { letterId, reporterUid, reportedSenderUid, text, createdAt }
+// Only admins can read this collection — it exists purely so abuse can be
+// traced without the sender's identity ever being visible in the normal UI.
+function reportLetter(id){
+  const doc = lastUnspokenDocs.find(d=>d.id===id);
+  if(!doc) return;
+  const l = doc.data();
+  if(!confirm('এই চিঠিটা অ্যাডমিনের কাছে রিপোর্ট করবে? চিঠির লেখাটা অ্যাডমিন রিভিউ করতে পারবে।')) return;
+  db.collection('letterReports').add({
+    letterId: id, reporterUid: currentUser.uid, reportedSenderUid: l.senderUid, text: l.text,
+    createdAt: firebase.firestore.FieldValue.serverTimestamp()
+  }).then(()=>alert('রিপোর্ট পাঠানো হয়েছে। ধন্যবাদ।'))
+    .catch(()=>alert('রিপোর্ট পাঠাতে সমস্যা হয়েছে, আবার চেষ্টা করো।'));
 }
 function updateLetterBadge(count){
   const badge = document.getElementById('letterBadge');
@@ -1476,7 +1620,10 @@ function renderUnspokenInbox(){
       return `<div class="letter-card letter-revealed">
         <div class="letter-note">💌 অ্যানোনিমাস চিঠি</div>
         <div class="letter-text">${escapeHtml(l.text)}</div>
-        <button class="letter-close-btn" onclick="closeLetter('${d.id}')">পড়া শেষ — চিঠিটা এখন হারিয়ে যাক</button>
+        <div style="display:flex;gap:8px;">
+          <button class="letter-close-btn" onclick="closeLetter('${d.id}')">পড়া শেষ — চিঠিটা এখন হারিয়ে যাক</button>
+          <button class="letter-report-btn" onclick="reportLetter('${d.id}')">🚩 রিপোর্ট করো</button>
+        </div>
       </div>`;
     }
     return `<div class="letter-card">
@@ -1508,22 +1655,75 @@ function createConfession(){
   batch.commit();
   document.getElementById('confText').value='';
 }
+let lastConfessDocs=[];
 function renderConfessions(docs){
+  lastConfessDocs=docs;
   const el=document.getElementById('confessList');
   if(docs.length===0){ el.innerHTML='<div class="empty"><span class="ic">🎭</span>এখনো কোনো কনফেশন নেই</div>'; return; }
   el.innerHTML = docs.map(d=>{
     const c=d.data(); const liked=(c.likes||[]).includes(currentUser.uid);
+    const replies = commentsByConfession[d.id]||[];
+    const repliesOpen = expandedConfessComments.has(d.id);
     return `<div class="card confession">
       <div class="card-head">
         <div class="avatar">🎭</div>
         <div><div class="name">অজানা সদস্য <span class="badge-mask">অ্যানোনিমাস</span></div><div class="time">${timeAgo(c.createdAt)}</div></div>
       </div>
       <div class="card-body">${escapeHtml(c.text)}</div>
+      ${replies.length>0 ? `<div class="card-tally">
+        <span></span>
+        <span class="tally-comments" onclick="toggleConfessComments('${d.id}')">${replies.length}টা রিপ্লাই</span>
+      </div>` : ''}
       <div class="card-actions">
         <button class="${liked?'liked':''}" onclick='toggleConfLike("${d.id}", ${JSON.stringify(c.likes||[])})'>👍 ${(c.likes||[]).length} লাইক</button>
+        <button class="comment-btn" onclick="toggleConfessComments('${d.id}')">💬 রিপ্লাই</button>
+      </div>
+      <div class="comment-section ${repliesOpen?'open':''}">
+        <div class="comment-list">
+          ${replies.length ? replies.map(r=>`<div class="comment-item">
+            <div class="c-avatar">${escapeHtml((r.username||'?').charAt(0).toUpperCase())}</div>
+            <div class="c-bubble"><b>${escapeHtml(r.username||'কেউ একজন')}</b><div>${formatMentions(r.text)}</div></div>
+          </div>`).join('') : '<div class="comment-empty">প্রথম রিপ্লাইটা তুমিই করো</div>'}
+        </div>
+        <div class="comment-compose-wrap">
+          <div class="mention-dd" id="mentionDD_confessInput_${d.id}"></div>
+          <div class="comment-compose">
+            <input id="confessInput_${d.id}" placeholder="রিপ্লাই লেখো... (@ দিয়ে মেনশন করো)"
+              oninput="onMentionInput('confessInput_${d.id}')"
+              onkeydown="handleCommentKeydown(event,'confessInput_${d.id}',()=>addConfessComment('${d.id}'))">
+            <button onclick="addConfessComment('${d.id}')">পাঠাও</button>
+          </div>
+        </div>
       </div>
     </div>`;
   }).join('');
+}
+// ---- Confession replies ----
+// confessionComments/{id}: { confessionId, uid, username, text, mentions:[uid...], createdAt }
+// Note: unlike the confession text itself, replies show the replier's real username —
+// only the ORIGINAL confession stays anonymous.
+let commentsByConfession = {};
+let expandedConfessComments = new Set();
+function toggleConfessComments(confId){
+  if(expandedConfessComments.has(confId)) expandedConfessComments.delete(confId);
+  else expandedConfessComments.add(confId);
+  renderConfessions(lastConfessDocs);
+}
+function addConfessComment(confId){
+  const input = document.getElementById('confessInput_'+confId);
+  if(!input) return;
+  const text = input.value.trim();
+  if(!text) return;
+  const mentionUids = extractMentionUids(text);
+  db.collection('confessionComments').add({
+    confessionId: confId, uid: currentUser.uid, username: currentProfile.username, text,
+    mentions: mentionUids,
+    createdAt: firebase.firestore.FieldValue.serverTimestamp()
+  });
+  mentionUids.forEach(uid=>sendNotification(uid, 'mention', confId));
+  closeMentionDropdown();
+  delete inputMentions['confessInput_'+confId];
+  input.value='';
 }
 function toggleConfLike(id, likes){
   const ref=db.collection('confessions').doc(id);
@@ -1633,10 +1833,35 @@ function svPrev(){
 }
 
 /* ============ SECRET CHAT ============ */
+// Blocks common "I love you" / "ভালোবাসি" style romantic messages from
+// being sent in the anonymous Secret Chat. This is a client-side keyword
+// filter, not a perfect one — someone determined could still get around it
+// with creative spelling, but it stops the ordinary case cleanly. Add more
+// phrases to BLOCKED_PATTERNS any time you notice something slipping through.
+const BLOCKED_PATTERNS = [
+  /\bi\s*l+o+v+e*\s*u+\b/i,
+  /\bi\s*l+o+v+e*\s*you+\b/i,
+  /\blove\s*you+\b/i,
+  /\bi\s*luv\s*u+\b/i,
+  /\bilu+\b/i,
+  /\bily\b/i,
+  /ভালোবাসি/,
+  /ভালবাসি/,
+  /ভালোবাসো/,
+  /ভালবাসো/,
+  /love\s*u\b/i,
+];
+function containsBlockedContent(text){
+  return BLOCKED_PATTERNS.some(re=>re.test(text));
+}
 function sendSecret(){
   const input=document.getElementById('secretInput');
   const text=input.value.trim();
   if(!text) return;
+  if(containsBlockedContent(text)){
+    alert('এই ধরনের রোমান্টিক মেসেজ (যেমন "ভালোবাসি" / "I love you") সিক্রেট চ্যাটে পাঠানো যাবে না।');
+    return;
+  }
   db.collection('secretChat').add({
     anonName:myAnonName, // no uid stored on the message at all
     text, createdAt:firebase.firestore.FieldValue.serverTimestamp()
@@ -1693,7 +1918,7 @@ async function loadAdminData(){
       </div>`;
     }
     el.innerHTML = rows || '<div class="empty">কোনো মেসেজ নেই</div>';
-  } else {
+  } else if(currentAdminTab==='confess'){
     const snap = await db.collection('confessions').orderBy('createdAt','desc').limit(100).get();
     let rows='';
     for(const d of snap.docs){
@@ -1703,15 +1928,43 @@ async function loadAdminData(){
         const authSnap = await db.collection('confessionAuthors').doc(d.id).get();
         if(authSnap.exists) real = await nameFor(authSnap.data().authorUid);
       }catch(e){ real='(এডমিন রুলস চেক করো)'; }
+      let replyRows='';
+      try{
+        const replySnap = await db.collection('confessionComments').where('confessionId','==',d.id).get();
+        replySnap.docs.forEach(rd=>{
+          const r=rd.data();
+          replyRows += `<div class="admin-row" style="margin-left:16px;">
+            <span class="admin-tag">রিপ্লাই</span>
+            <div class="meta"><span>${timeAgo(r.createdAt)}</span> <span class="reveal">${escapeHtml(r.username||'')}</span></div>
+            <div>${escapeHtml(r.text)}</div>
+            <button class="del-btn" onclick="adminDelete('confessionComments','${rd.id}')">মুছে ফেলো</button>
+          </div>`;
+        });
+      }catch(e){}
       rows += `<div class="admin-row">
         <span class="admin-tag">কনফেশন</span>
         <div class="meta"><span>${timeAgo(c.createdAt)}</span>
           <span class="reveal">আসল ইউজারনেম: ${escapeHtml(real)}</span></div>
         <div>${escapeHtml(c.text)}</div>
         <button class="del-btn" onclick="adminDelete('confessions','${d.id}')">মুছে ফেলো</button>
-      </div>`;
+      </div>${replyRows}`;
     }
     el.innerHTML = rows || '<div class="empty">কোনো কনফেশন নেই</div>';
+  } else {
+    const snap = await db.collection('letterReports').orderBy('createdAt','desc').limit(100).get();
+    let rows='';
+    for(const d of snap.docs){
+      const r=d.data();
+      const real = await nameFor(r.reportedSenderUid).catch(()=>'অজানা');
+      rows += `<div class="admin-row">
+        <span class="admin-tag">চিঠি রিপোর্ট</span>
+        <div class="meta"><span>${timeAgo(r.createdAt)}</span>
+          <span class="reveal">প্রেরকের আসল ইউজারনেম: ${escapeHtml(real)}</span></div>
+        <div>${escapeHtml(r.text)}</div>
+        <button class="del-btn" onclick="adminDelete('letterReports','${d.id}')">রিপোর্ট মুছে ফেলো</button>
+      </div>`;
+    }
+    el.innerHTML = rows || '<div class="empty">কোনো রিপোর্ট নেই</div>';
   }
 }
 function adminDelete(col,id){
@@ -1914,7 +2167,7 @@ function renderNotifications(docs){
 
   if(docs.length===0){ list.innerHTML='<div class="notif-empty">কোনো নোটিফিকেশন নেই</div>'; return; }
 
-  const typeText = {like:'তোমার পোস্টে লাইক দিয়েছে', comment:'তোমার পোস্টে কমেন্ট করেছে'};
+  const typeText = {like:'তোমার পোস্টে লাইক দিয়েছে', comment:'তোমার পোস্টে কমেন্ট করেছে', mention:'একটা মন্তব্যে তোমাকে মেনশন করেছে'};
   list.innerHTML = docs.map(d=>{
     const n=d.data();
     const label = typeText[n.type] || 'একটা নোটিফিকেশন পাঠিয়েছে';
@@ -1959,6 +2212,17 @@ function startListeners(){
     .onSnapshot(s=>{ lastUnspokenDocs=s.docs; renderUnspokenInbox(); }));
   unsubs.push(db.collection('confessions').orderBy('createdAt','desc').limit(50)
     .onSnapshot(s=>renderConfessions(s.docs)));
+  unsubs.push(db.collection('confessionComments').orderBy('createdAt','asc').limit(1000)
+    .onSnapshot(s=>{
+      const map={};
+      s.docs.forEach(d=>{
+        const c=d.data();
+        if(!map[c.confessionId]) map[c.confessionId]=[];
+        map[c.confessionId].push({id:d.id, ...c});
+      });
+      commentsByConfession=map;
+      renderConfessions(lastConfessDocs);
+    }));
   unsubs.push(db.collection('secretChat').orderBy('createdAt','desc').limit(80)
     .onSnapshot(s=>renderSecret(s.docs.slice().reverse())));
   unsubs.push(db.collection('users').orderBy('createdAt','desc').limit(50)
