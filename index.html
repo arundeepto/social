@@ -319,6 +319,7 @@ button{font-family:inherit;cursor:pointer;}
 .comment-compose button{background:var(--coral);border:none;color:#fff;border-radius:999px;padding:0 15px;font-weight:700;font-size:12.5px;}
 .comment-compose-wrap{position:relative;}
 .mention{color:var(--coral);font-weight:700;}
+.profile-badge{display:inline-block;background:linear-gradient(135deg,var(--coral),var(--gold));color:#fff;font-size:10px;font-weight:800;padding:1.5px 7px;border-radius:999px;vertical-align:middle;margin-left:2px;}
 .mention-dd{position:absolute;left:0;right:0;bottom:calc(100% + 6px);background:#fff;border:1px solid var(--line);box-shadow:var(--shadow);border-radius:12px;padding:5px;max-height:170px;overflow-y:auto;display:none;z-index:30;}
 .mention-dd.open{display:block;}
 .mention-dd .mention-opt{display:flex;align-items:center;gap:8px;padding:7px 9px;border-radius:8px;font-size:13px;cursor:pointer;}
@@ -671,6 +672,8 @@ button{font-family:inherit;cursor:pointer;}
           <button class="active" data-atab="secret" onclick="adminTab('secret')">সিক্রেট চ্যাট</button>
           <button data-atab="confess" onclick="adminTab('confess')">কনফেশন</button>
           <button data-atab="letters" onclick="adminTab('letters')">চিঠি রিপোর্ট</button>
+          <button data-atab="online" onclick="adminTab('online')">অনলাইন</button>
+          <button data-atab="badges" onclick="adminTab('badges')">ব্যাজ</button>
         </div>
         <div id="adminList"></div>
       </div>
@@ -763,6 +766,26 @@ function toggleAuth(mode){
     document.getElementById('authSub').textContent='তোমার পরিচয় দিয়ে ঢুকে পড়ো ফিডে';
   }
 }
+/* ============ PRESENCE (admin-only "who's online") ============ */
+// presence/{uid}: { uid, username, lastActive } — read is admin-only per
+// Firestore rules, so this is a real privacy boundary, not just a hidden tab.
+let presenceInterval=null;
+function updatePresence(){
+  if(!currentUser) return;
+  db.collection('presence').doc(currentUser.uid).set({
+    uid: currentUser.uid, username: (currentProfile&&currentProfile.username)||'',
+    lastActive: firebase.firestore.FieldValue.serverTimestamp()
+  }).catch(()=>{});
+}
+function startPresenceHeartbeat(){
+  updatePresence();
+  if(presenceInterval) clearInterval(presenceInterval);
+  presenceInterval = setInterval(updatePresence, 45000);
+}
+function stopPresenceHeartbeat(){
+  if(presenceInterval){ clearInterval(presenceInterval); presenceInterval=null; }
+}
+
 function showAuthError(msg){
   const el=document.getElementById('authError');
   el.textContent=msg; el.style.display='block';
@@ -790,6 +813,7 @@ function doLogin(){
   auth.signInWithEmailAndPassword(email,pass).catch(err=>showAuthError(err.message));
 }
 function doLogout(){
+  stopPresenceHeartbeat();
   unsubs.forEach(u=>u());
   unsubs=[];
   if(activeChatSentUnsub){ activeChatSentUnsub(); activeChatSentUnsub=null; }
@@ -839,6 +863,7 @@ auth.onAuthStateChanged(async user=>{
       document.getElementById('menuRole').textContent='এডমিন';
     }
     startListeners();
+    startPresenceHeartbeat();
   } else {
     currentUser=null; currentProfile=null;
     document.getElementById('app').classList.remove('ready');
@@ -862,6 +887,13 @@ function switchView(v){
 }
 
 /* ============ HELPERS ============ */
+// Small admin-assigned label shown next to a person's name (e.g. "CR", "টপার").
+// Looked up from allUsersMap since the badge lives on the user profile, not
+// on each individual post/comment.
+function badgeHtml(uid){
+  const b = (allUsersMap[uid]||{}).badge;
+  return b ? ` <span class="profile-badge">${escapeHtml(b)}</span>` : '';
+}
 function escapeHtml(s){
   return (s||'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 }
@@ -1269,7 +1301,7 @@ function renderFeed(docs){
     return `<div class="card" data-text="${escapeHtml(p.text).toLowerCase()}">
       <div class="card-head">
         <div class="avatar">${escapeHtml((p.username||'?').charAt(0).toUpperCase())}</div>
-        <div><div class="name">${escapeHtml(p.username||'অজানা')}</div><div class="time">${timeAgo(p.createdAt)}</div></div>
+        <div><div class="name">${escapeHtml(p.username||'অজানা')}${badgeHtml(p.uid)}</div><div class="time">${timeAgo(p.createdAt)}</div></div>
       </div>
       <div class="card-body">${escapeHtml(p.text)}</div>
       ${(total>0 || comments.length>0) ? `<div class="card-tally">
@@ -1289,7 +1321,7 @@ function renderFeed(docs){
         <div class="comment-list">
           ${comments.length ? comments.map(c=>`<div class="comment-item">
             <div class="c-avatar">${escapeHtml((c.username||'?').charAt(0).toUpperCase())}</div>
-            <div class="c-bubble"><b>${escapeHtml(c.username||'কেউ একজন')}</b><div>${formatMentions(c.text)}</div></div>
+            <div class="c-bubble"><b>${escapeHtml(c.username||'কেউ একজন')}${badgeHtml(c.uid)}</b><div>${formatMentions(c.text)}</div></div>
           </div>`).join('') : '<div class="comment-empty">প্রথম মন্তব্যটা তুমিই করো</div>'}
         </div>
         <div class="comment-compose-wrap">
@@ -1682,7 +1714,7 @@ function renderConfessions(docs){
         <div class="comment-list">
           ${replies.length ? replies.map(r=>`<div class="comment-item">
             <div class="c-avatar">${escapeHtml((r.username||'?').charAt(0).toUpperCase())}</div>
-            <div class="c-bubble"><b>${escapeHtml(r.username||'কেউ একজন')}</b><div>${formatMentions(r.text)}</div></div>
+            <div class="c-bubble"><b>${escapeHtml(r.username||'কেউ একজন')}${badgeHtml(r.uid)}</b><div>${formatMentions(r.text)}</div></div>
           </div>`).join('') : '<div class="comment-empty">প্রথম রিপ্লাইটা তুমিই করো</div>'}
         </div>
         <div class="comment-compose-wrap">
@@ -1950,7 +1982,7 @@ async function loadAdminData(){
       </div>${replyRows}`;
     }
     el.innerHTML = rows || '<div class="empty">কোনো কনফেশন নেই</div>';
-  } else {
+  } else if(currentAdminTab==='letters'){
     const snap = await db.collection('letterReports').orderBy('createdAt','desc').limit(100).get();
     let rows='';
     for(const d of snap.docs){
@@ -1965,7 +1997,49 @@ async function loadAdminData(){
       </div>`;
     }
     el.innerHTML = rows || '<div class="empty">কোনো রিপোর্ট নেই</div>';
+  } else if(currentAdminTab==='online'){
+    // Admin-only: who's currently active. Backed by a separate `presence`
+    // collection whose read rule is admin-only, so this genuinely isn't
+    // visible to ordinary batchmates — not just hidden in the UI.
+    const snap = await db.collection('presence').orderBy('lastActive','desc').limit(200).get();
+    const now = Date.now();
+    let rows='';
+    snap.docs.forEach(d=>{
+      const p=d.data();
+      const t = p.lastActive ? p.lastActive.toMillis() : 0;
+      const online = (now - t) < 2*60*1000; // active within last 2 minutes
+      rows += `<div class="admin-row">
+        <span class="admin-tag" style="background:${online?'#1fa855':'#9a9a9a'};color:#fff;">${online?'🟢 অনলাইন':'⚪ অফলাইন'}</span>
+        <div class="meta"><span>${escapeHtml(p.username||'অজানা')}</span> <span>শেষ সক্রিয়: ${timeAgo(p.lastActive)}</span></div>
+      </div>`;
+    });
+    el.innerHTML = rows || '<div class="empty">এখনো কোনো অ্যাক্টিভিটি ডেটা নেই</div>';
+  } else {
+    // badges
+    const uids = Object.keys(allUsersMap).sort((a,b)=>
+      (allUsersMap[a].username||'').localeCompare(allUsersMap[b].username||''));
+    let rows='';
+    uids.forEach(uid=>{
+      const u = allUsersMap[uid];
+      rows += `<div class="admin-row">
+        <div class="meta"><span>${escapeHtml(u.username||'অজানা')}</span></div>
+        <div style="display:flex;gap:8px;margin-top:6px;">
+          <input id="badgeInput_${uid}" value="${escapeHtml(u.badge||'')}" placeholder="যেমন: CR, টপার"
+            style="flex:1;border:1.5px solid var(--line);border-radius:8px;padding:6px 10px;font-size:13px;font-family:inherit;">
+          <button class="del-btn" style="background:var(--coral);color:#fff;" onclick="adminSetBadge('${uid}')">সেভ</button>
+        </div>
+      </div>`;
+    });
+    el.innerHTML = rows || '<div class="empty">কোনো ইউজার নেই</div>';
   }
+}
+function adminSetBadge(uid){
+  const input = document.getElementById('badgeInput_'+uid);
+  if(!input) return;
+  const badge = input.value.trim().slice(0,24);
+  db.collection('users').doc(uid).update({ badge })
+    .then(()=>alert('ব্যাজ আপডেট হয়েছে'))
+    .catch(e=>alert('সমস্যা হয়েছে: '+e.message));
 }
 function adminDelete(col,id){
   if(confirm('এই কনটেন্টটা ডিলিট করবে?')){
@@ -1987,7 +2061,7 @@ function renderContacts(docs){
     el.innerHTML = others.map(d=>{
       const u=d.data();
       const uname = u.username || u.nickname || 'ব্যাচমেট';
-      return `<div class="contact" onclick='openChat("${d.id}", ${JSON.stringify(uname)})'><div class="dot">${escapeHtml((uname).charAt(0).toUpperCase())}</div>${escapeHtml(uname)}</div>`;
+      return `<div class="contact" onclick='openChat("${d.id}", ${JSON.stringify(uname)})'><div class="dot">${escapeHtml((uname).charAt(0).toUpperCase())}</div>${escapeHtml(uname)}${badgeHtml(d.id)}</div>`;
     }).join('');
   }
   renderMessagesPanel();
